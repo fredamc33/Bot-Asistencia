@@ -37,7 +37,6 @@ def registrar_asistencia():
     
     if hora_actual < 14:
         texto_boton = "INICIAR TURNO"
-        # Si ya pasaron las 09:05, ejecutar sin espera aleatoria
         if hora_actual > 9 or (hora_actual == 9 and minuto_actual >= 5):
             log("Turno Mañana (pasadas las 09:05): Ejecutando registro de inmediato sin espera...")
         else:
@@ -46,7 +45,6 @@ def registrar_asistencia():
             time.sleep(retraso_aleatorio)
     else:
         texto_boton = "FINALIZAR TURNO"
-        # Si ya pasaron las 18:35, ejecutar sin espera aleatoria
         if hora_actual > 18 or (hora_actual == 18 and minuto_actual >= 35):
             log("Turno Tarde (pasadas las 18:35): Ejecutando registro de salida de inmediato sin espera...")
         else:
@@ -65,20 +63,27 @@ def registrar_asistencia():
         log(f"\n--- Iniciando intento {intento} de {max_intentos} ---")
         
         options = webdriver.ChromeOptions()
-        options.add_argument("--headless")
+        # Motor headless moderno y flags de estabilidad para Linux/GitHub Actions
+        options.add_argument("--headless=new")
         options.add_argument("--no-sandbox")
         options.add_argument("--disable-dev-shm-usage")
+        options.add_argument("--disable-gpu")
+        options.add_argument("--disable-software-rasterizer")
+        options.add_argument("--disable-extensions")
+        options.add_argument("--disable-features=IsolateOrigins,site-per-process")
         options.add_argument("--window-size=1920,1080")
         
-        # Opciones Anti-Bot y Evasión de Firewall
+        # Estrategia 'eager': no bloquea el renderer esperando recursos externos lentos
+        options.page_load_strategy = 'eager'
+        
+        # Opciones Anti-Bot
         options.add_argument("--disable-blink-features=AutomationControlled")
         options.add_experimental_option("excludeSwitches", ["enable-automation"])
         options.add_experimental_option("useAutomationExtension", False)
-        options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+        options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         
         driver = webdriver.Chrome(options=options)
         
-        # Ocultar la bandera de "webdriver" mediante JavaScript interno
         driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {
             "source": """
                 Object.defineProperty(navigator, 'webdriver', {
@@ -86,7 +91,7 @@ def registrar_asistencia():
                 })
             """
         })
-        driver.set_page_load_timeout(45)
+        driver.set_page_load_timeout(60)
         
         try:
             log("1. Abriendo la página de acceso...")
@@ -115,7 +120,6 @@ def registrar_asistencia():
                 EC.element_to_be_clickable((By.XPATH, f"//a[normalize-space()='{texto_boton}']"))
             )
             
-            # Pausa breve para asegurar que los eventos JS del modal estén cargados
             time.sleep(2)
             driver.execute_script("arguments[0].click();", btn_turno)
             log("Clic JS realizado en el botón principal.")
@@ -129,17 +133,14 @@ def registrar_asistencia():
                 
             log("Botón 'CONTINUAR' presionado. Verificando que el registro se haya guardado...")
             
-            # Esperar a que el modal desaparezca por completo
             WebDriverWait(driver, 15).until(
                 EC.invisibility_of_element_located((By.XPATH, "//button[contains(translate(normalize-space(), 'continuar', 'CONTINUAR'), 'CONTINUAR')]"))
             )
             
-            # Pausa para que el servidor procese el guardado y recarga para confirmar en BD
             time.sleep(5)
             driver.refresh()
             time.sleep(4)
             
-            # Verificación estricta: si el botón original sigue existiendo en pantalla, el registro NO se guardó
             botones_restantes = driver.find_elements(By.XPATH, f"//a[normalize-space()='{texto_boton}']")
             if len(botones_restantes) > 0 and botones_restantes[0].is_displayed():
                 raise Exception(f"Falso positivo detectado: el botón '{texto_boton}' sigue visible tras confirmar.")
