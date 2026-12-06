@@ -1,7 +1,11 @@
 name: Automatizar Asistencia
 
 on:
-  workflow_dispatch:  # Permite activarlo mediante la API de GitHub
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
 
 jobs:
   ejecutar-bot:
@@ -9,6 +13,8 @@ jobs:
     steps:
       - name: Clonar repositorio
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -24,4 +30,37 @@ jobs:
         env:
           ASISTENCIA_USER: ${{ secrets.ASISTENCIA_USER }}
           ASISTENCIA_PASSWORD: ${{ secrets.ASISTENCIA_PASSWORD }}
-        run: python asistencia.py
+        run: |
+          set -o pipefail
+          python asistencia.py 2>&1 | tee error.log
+
+      - name: Auto-reparar con Gemini y reintentar
+        if: failure()
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ULTIMO_AUTOR=$(git log -1 --pretty=%an)
+          if [ "$ULTIMO_AUTOR" = "Gemini Auto-Fix Bot" ]; then
+            echo "El último commit ya fue un auto-parche. Se detiene para evitar bucle infinito."
+            exit 1
+          fi
+
+          python auto_fix.py
+
+          if ! git diff --quiet asistencia.py; then
+            git config user.name "Gemini Auto-Fix Bot"
+            git config user.email "autofix-bot@users.noreply.github.com"
+            git add asistencia.py
+            git commit -m "fix(bot): auto-reparación de asistencia.py mediante Gemini API"
+            git push origin main
+
+            echo "Disparando nueva ejecución de prueba en Actions..."
+            curl -s -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/workflows/bot.yml/dispatches" \
+              -d '{"ref":"main"}'
+          else
+            echo "No se aplicaron cambios en asistencia.py."
+          fi
