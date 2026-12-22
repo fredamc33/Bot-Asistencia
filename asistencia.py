@@ -56,6 +56,7 @@ def registrar_asistencia():
     from selenium.webdriver.common.by import By
     from selenium.webdriver.support.ui import WebDriverWait
     from selenium.webdriver.support import expected_conditions as EC
+    from selenium.common.exceptions import TimeoutException
 
     max_intentos = 7
     
@@ -133,9 +134,14 @@ def registrar_asistencia():
                 
             log("Botón 'CONTINUAR' presionado. Verificando que el registro se haya guardado...")
             
-            WebDriverWait(driver, 15).until(
-                EC.invisibility_of_element_located((By.XPATH, "//button[contains(translate(normalize-space(), 'continuar', 'CONTINUAR'), 'CONTINUAR')]"))
-            )
+            # Si el modal tarda en cerrarse o queda oculto en el DOM, no abortar todavía:
+            # igualmente recargamos para comprobar el estado real en la base de datos.
+            try:
+                WebDriverWait(driver, 15).until(
+                    EC.invisibility_of_element_located((By.XPATH, "//button[contains(translate(normalize-space(), 'continuar', 'CONTINUAR'), 'CONTINUAR')]"))
+                )
+            except TimeoutException:
+                log("Aviso: El botón 'CONTINUAR' tardó en ocultarse en el modal; recargando para verificar estado real...")
             
             time.sleep(5)
             driver.refresh()
